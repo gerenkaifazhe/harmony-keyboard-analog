@@ -31,6 +31,8 @@ export class CardItem {
   history: HistoryDevice[] = [];
   /** 蓝牙键盘卡片：详情页走真实的 HID 模拟逻辑，历史设备来自系统蓝牙 */
   isKeyboard: boolean = false;
+  /** 元件卡片：详情页文案走「元件」语义（历史元件 / 创建元件），按钮暂不绑定功能 */
+  isComponent: boolean = false;
   /** 标题用本机蓝牙设备名（从系统蓝牙接口动态读取），而不是这里的 title 常量 */
   titleUseLocalBtName: boolean = false;
 
@@ -74,9 +76,11 @@ const C2: CardItem = new CardItem('c2', '02', '蓝牙键盘', '平板即刻变�
 // 这一张是真实的蓝牙键盘卡片，详情页用系统蓝牙数据而不是示例历史
 C2.isKeyboard = true;
 
-const C3: CardItem = new CardItem('c3', '03', '暖阳', '橘色系插画练习',
+const C3: CardItem = new CardItem('c3', '03', '元件', '橘色系插画练习',
   '插画', '用大面积的暖橘和奶油白做出午后阳光的质感，边缘使用颗粒笔刷保留手绘的粗糙感，整体偏安静。',
   '12 张图片', '5 天前', '#FFB366', '#F2762E');
+// 这一张是元件卡片：详情页显示「历史元件 / 创建元件」，进入键盘按钮暂不绑定功能
+C3.isComponent = true;
 
 const C4: CardItem = new CardItem('c4', '04', '潮汐', '动效曲线笔记',
   '动效', '记录几种常用的缓动曲线在手势跟随场景下的表现，重点比较弹簧曲线与贝塞尔曲线在收尾阶段的差异。',
@@ -122,8 +126,10 @@ C1.history = [
 // 蓝牙键盘卡片不用示例历史，列表内容来自系统蓝牙（KeyboardBridge 写入 AppStorage）
 C2.history = [];
 
-// 这张卡片没有历史设备，用来展示空态
-C3.history = [];
+// 元件卡片的历史元件：列表样式与蓝牙「连接历史」一致，支持左滑移除（应用重启后恢复示例数据）
+C3.history = [
+  new HistoryDevice('c3-1', 'STM32F103C8T6', true)
+];
 
 C4.history = [
   new HistoryDevice('c4-1', 'MatePad Pro 13', true),

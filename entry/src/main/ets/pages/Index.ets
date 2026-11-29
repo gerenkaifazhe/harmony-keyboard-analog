@@ -875,6 +875,18 @@ struct Index {
         .opacity(this.heroA * this.heroD)
         .visibility(this.heroA > 0 ? Visibility.Visible : Visibility.Hidden)
         .hitTestBehavior(this.heroD > 0.6 ? HitTestMode.Default : HitTestMode.None)
+        // 吃掉详情卡片上的水平拖动：按住卡片里的按键左右滑动时，
+        // 拖动不能透传给外层 Tabs 触发主页/个人切页（垂直滚动不受影响）。
+        // 子级 PanGesture 在手势竞争中优先于 Tabs 内置滑动手势，这里只拦截、不做任何事
+        .gesture(
+          PanGesture({ direction: PanDirection.Horizontal })
+            .onActionStart(() => {
+            })
+            .onActionUpdate(() => {
+            })
+            .onActionEnd(() => {
+            })
+        )
 
       // ---------------- 标题栏浮层 ----------------
       // 层级放在所有飞行层之上：卡片从列表飞到右侧时从它下面穿过，不会盖住标题栏。

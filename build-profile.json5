@@ -5,6 +5,7 @@
     "products": [
       {
         "name": "default",
+        "signingConfig": "default",
         "targetSdkVersion": "26.0.0",
         "compatibleSdkVersion": "26.0.0",
         "runtimeOS": "HarmonyOS",
@@ -18,10 +19,25 @@
     ],
     "buildModeSet": [
       {
-        "name": "debug",
+        "name": "debug"
       },
       {
         "name": "release"
+      }
+    ],
+    "signingConfigs": [
+      {
+        "name": "default",
+        "type": "HarmonyOS",
+        "material": {
+          "certpath": "C:\\Users\\xiaomi\\.ohos\\config\\default_WorkBuddyPageTest_IJ9Afh2GKT5Mx0rGKulvBdMAsBTIfo5ndr-36quL0_A=.cer",
+          "keyAlias": "debugKey",
+          "keyPassword": "0000001B361119176D55124000FB0BC859AB75AE8CB3E2AA79AED89FBFD8B3B914AA3C12CC90BCA995CC8C",
+          "profile": "C:\\Users\\xiaomi\\.ohos\\config\\default_WorkBuddyPageTest_IJ9Afh2GKT5Mx0rGKulvBdMAsBTIfo5ndr-36quL0_A=.p7b",
+          "signAlg": "SHA256withECDSA",
+          "storeFile": "C:\\Users\\xiaomi\\.ohos\\config\\default_WorkBuddyPageTest_IJ9Afh2GKT5Mx0rGKulvBdMAsBTIfo5ndr-36quL0_A=.p12",
+          "storePassword": "0000001B81E58F3036A4A263A8A6455C1284884BE4CB146927AC473C9AF5BBB20D3AED0578086E4C027BB0"
+        }
       }
     ]
   },

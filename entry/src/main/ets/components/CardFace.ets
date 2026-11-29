@@ -6,6 +6,7 @@ import { fileIo } from '@kit.CoreFileKit';
 import { notificationManager } from '@kit.NotificationKit';
 import { CardItem, getCardById, getCardTitle, HistoryDevice } from '../model/CardData';
 import { KeyboardBridge } from '../model/KeyboardBridge';
+import { ComponentCanvasParam } from '../pages/ComponentCanvasPage';
 
 /**
  * 官方沉浸光感材质。注意：组件级 systemMaterial 只在 Navigation 标题栏、底部 TabBar 内生效，
@@ -291,6 +292,14 @@ export struct CardDetail {
     return this.btStarting ? '蓝牙连接中' : '蓝牙未连接';
   }
 
+  /** 左下主按钮文案：元件卡是「创建元件」，键盘卡跟随模拟状态，其余卡片是「开始模拟」 */
+  private mainButtonText(): string {
+    if (this.card().isComponent) {
+      return '创建元件';
+    }
+    return this.card().isKeyboard && this.btRunning ? '停止模拟' : '开始模拟';
+  }
+
   /** 列表数据源：蓝牙卡片分「连接历史」和「我的设备」两段，其它卡片用示例历史 */
   private listHistoryDevices(): HistoryDevice[] {
     return this.card().isKeyboard ? this.btHistoryDevices : this.devices;
@@ -325,8 +334,17 @@ export struct CardDetail {
     return item.id === this.btConnectedAddress ? '已连接' : '点击申请回连';
   }
 
-  /** 点击设备：直接向它发起回连 */
+  /** 点击设备：元件卡进入元件画布页，蓝牙卡直接向它发起回连 */
   private onDeviceTap(item: HistoryDevice): void {
+    if (this.card().isComponent) {
+      const param: ComponentCanvasParam = new ComponentCanvasParam(item.name);
+      this.getUIContext().getRouter().pushUrl({
+        url: 'pages/ComponentCanvasPage',
+        params: param
+      }).catch(() => {
+      });
+      return;
+    }
     if (!this.card().isKeyboard) {
       return;
     }
@@ -339,9 +357,31 @@ export struct CardDetail {
     });
   }
 
-  /** 左滑删除：只清应用内的连接历史，不动系统配对 */
-  private onRemoveDevice(address: string): void {
-    KeyboardBridge.getInstance().removeDevice(address);
+  /** 左滑删除：蓝牙卡只清应用内的连接历史（不动系统配对），元件卡从历史元件中移除 */
+  private onRemoveDevice(id: string): void {
+    if (this.card().isComponent) {
+      // 同步改数据源：收起再展开卡片，移除状态依然保留（应用重启后恢复示例数据）
+      const card: CardItem = this.card();
+      const remaining: HistoryDevice[] = [];
+      for (let i = 0; i < card.history.length; i++) {
+        if (card.history[i].id !== id) {
+          remaining.push(card.history[i]);
+        }
+      }
+      card.history = remaining;
+      const flags: boolean[] = [];
+      for (let i = 0; i < remaining.length; i++) {
+        flags.push(remaining[i].autoReconnect);
+      }
+      this.devices = remaining;
+      this.switches = flags;
+      this.getUIContext().getPromptAction().showToast({
+        message: '已从历史元件移除',
+        duration: 1200
+      });
+      return;
+    }
+    KeyboardBridge.getInstance().removeDevice(id);
     this.getUIContext().getPromptAction().showToast({
       message: '已从连接历史移除',
       duration: 1200
@@ -507,10 +547,10 @@ export struct CardDetail {
 
   // ==================== 列表项 ====================
 
-  /** 单个设备行：蓝牙卡片走左滑删除，示例卡片不支持 */
+  /** 单个设备行：蓝牙卡片和元件卡片走左滑删除，其余示例卡片不支持 */
   @Builder
   DeviceListItem(item: HistoryDevice, index: number) {
-    if (this.card().isKeyboard) {
+    if (this.card().isKeyboard || this.card().isComponent) {
       ListItem() {
         this.DeviceRow(item, index)
       }
@@ -552,39 +592,42 @@ export struct CardDetail {
       .layoutWeight(1)
       .alignItems(HorizontalAlign.Start)
       .onClick(() => {
-        // 点设备 = 直接向它申请回连
+        // 点设备：元件卡进入画布页，蓝牙卡申请回连
         this.onDeviceTap(item);
       })
 
-      Text('主动回连')
-        .fontSize(16)
-        .fontColor('#BFFFFFFF')
-        .margin({ right: 14 })
-        .onClick(() => {
-          // 点文字等同点开关，只有一个能亮
-          this.onToggle(index, item, !this.isSwitchOn(index, item));
+      // 元件卡不放「主动回连」开关，整行点击进画布
+      if (!this.card().isComponent) {
+        Text('主动回连')
+          .fontSize(16)
+          .fontColor('#BFFFFFFF')
+          .margin({ right: 14 })
+          .onClick(() => {
+            // 点文字等同点开关，只有一个能亮
+            this.onToggle(index, item, !this.isSwitchOn(index, item));
+          })
+        ToggleSwitch({
+          on: this.isSwitchOn(index, item),
+          onChange: (value: boolean) => {
+            this.onToggle(index, item, value);
+          }
         })
-      ToggleSwitch({
-        on: this.isSwitchOn(index, item),
-        onChange: (value: boolean) => {
-          this.onToggle(index, item, value);
-        }
-      })
-        // 开关整体往左收一点，右侧留白更接近卡片的其它内容
-        .margin({ right: 14 })
+          // 开关整体往左收一点，右侧留白更接近卡片的其它内容
+          .margin({ right: 14 })
+      }
     }
     .width('100%')
     .height(66)
   }
 
   @Builder
-  DeleteButton(address: string) {
+  DeleteButton(id: string) {
     Image($rawfile('delete.png'))
       .width(36)
       .height(36)
       .margin({ left: 8, top: 15, bottom: 15 })
       .onClick(() => {
-        this.onRemoveDevice(address);
+        this.onRemoveDevice(id);
       })
   }
 
@@ -726,7 +769,7 @@ export struct CardDetail {
         if (!this.card().titleUseLocalBtName) {
           // 设备列表：数量可变，列表本身可滚动（layoutWeight 吃掉中间剩余高度）
           Row() {
-            Text('设备列表')
+            Text(this.card().isComponent ? '历史元件' : '设备列表')
               .fontSize(20)
               .fontColor('#D9FFFFFF')
             if (this.card().isKeyboard && this.btMessage.length > 0) {
@@ -747,7 +790,7 @@ export struct CardDetail {
 
           if (!this.hasAnyDevice()) {
             Column() {
-              Text('暂无历史设备')
+              Text(this.card().isComponent ? '暂无历史元件' : '暂无历史设备')
                 .fontSize(18)
                 .fontColor('#8CFFFFFF')
               // 列表空的时候把失败原因完整显示出来，标题旁那行会被截断
@@ -777,19 +820,22 @@ export struct CardDetail {
           } else {
             List({ scroller: this.historyScroller }) {
               // 连接历史区块：作为键盘被连过的设备，支持左滑删除
+              // 元件卡片不显示这个小标题：主标题「历史元件」已经标明列表身份
               if (this.listHistoryDevices().length > 0) {
-                ListItem() {
-                  Row() {
-                    Text('连接历史')
-                      .fontSize(13)
-                      .fontColor('#8CFFFFFF')
-                    Blank()
-                    Text('左滑可移除')
-                      .fontSize(11)
-                      .fontColor('#66FFFFFF')
+                if (!this.card().isComponent) {
+                  ListItem() {
+                    Row() {
+                      Text('连接历史')
+                        .fontSize(13)
+                        .fontColor('#8CFFFFFF')
+                      Blank()
+                      Text('左滑可移除')
+                        .fontSize(11)
+                        .fontColor('#66FFFFFF')
+                    }
+                    .width('100%')
+                    .height(34)
                   }
-                  .width('100%')
-                  .height(34)
                 }
                 ForEach(this.listHistoryDevices(), (item: HistoryDevice, index: number) => {
                   this.DeviceListItem(item, index)
@@ -830,7 +876,7 @@ export struct CardDetail {
         Row({ space: 16 }) {
           // Toggle 承载：页面内容区的 Button 不吃 systemMaterial
           Toggle({ type: ToggleType.Button, isOn: false }) {
-            Text(this.card().isKeyboard && this.btRunning ? '停止模拟' : '开始模拟')
+            Text(this.mainButtonText())
               .fontSize(18)
               .fontWeight(FontWeight.Medium)
               .fontColor(this.card().c2)
@@ -858,6 +904,10 @@ export struct CardDetail {
           .selectedColor(Color.Transparent)
           .systemMaterial(GLASS_ACTION)
           .onClick(() => {
+            // 元件卡片的「进入键盘」暂不绑定任何功能
+            if (this.card().isComponent) {
+              return;
+            }
             this.getUIContext().getRouter().pushUrl({ url: 'pages/KeyboardPage' }).catch(() => {
             });
           })
