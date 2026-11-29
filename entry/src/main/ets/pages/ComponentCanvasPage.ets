@@ -55,12 +55,15 @@ const MENU_BTN_GLASS: uiMaterial.ImmersiveMaterial = new uiMaterial.ImmersiveMat
   interactive: true,
   lightEffect: {}
 });
-// 菜单面板的光感玻璃：interactive 关闭，避免长按时整个面板变灰
+// 菜单面板的光感玻璃：REGULAR 档静态磨砂（interactive:false → 永不压暗）。
+// 系统光斑（lightEffect）必须开 interactive 才生效，而 interactive 的形变压暗
+// 无法与翻转选中态分离——「只光斑、不压暗」系统给不了，光斑改为自绘动画
+// （见面板 Stack 内的 glow 层）：点按位置白色柔光放大淡出，观感同光斑
 const MENU_PANEL_GLASS: uiMaterial.ImmersiveMaterial = new uiMaterial.ImmersiveMaterial({
   style: uiMaterial.ImmersiveStyle.REGULAR,
   applyShadow: true,
   interactive: false,
-  lightEffect: {}
+  lightEffect: null
 });
 // 一镜到底转场的弹簧曲线，三档风格任选其一：
 //   灵动：curves.interpolatingSpring(0, 1.4, 200, 20)
@@ -108,7 +111,18 @@ struct ComponentCanvasPage {
   @State menuOpen: boolean = false;
   // Toggle 的 isOn 必须锁死在 false：内部翻成选中态后玻璃材质会整体变灰
   @State btnOn: boolean = false;
-  @State panelOn: boolean = false;
+  // 自绘点按光斑：触点位置 + 透明度/缩放（radialGradient 白色柔光）
+  @State glowX: number = 0;
+  @State glowY: number = 0;
+  @State glowA: number = 0;
+  @State glowS: number = 1;
+  private glowSeq: number = 0;
+  // 面板按压缩放：补回光感玻璃的 Q 弹手感（Down 按下缩小、Up 弹回）
+  @State panelPress: boolean = false;
+  // 面板形变：触点相对面板中心的归一化偏移（-1..1），
+  // 按住拖动时面板朝手指方向位移+倾斜，松手弹簧归零
+  @State panelDx: number = 0;
+  @State panelDy: number = 0;
   // 菜单面板实际尺寸（遮罩判断点击是否落在面板内用）
   private menuW: number = 0;
   private menuH: number = 0;
@@ -345,6 +359,45 @@ struct ComponentCanvasPage {
     if (outside) {
       this.toggleMenu();
     }
+  }
+
+  /** 触点坐标 → 面板形变偏移（clamp 到 ±1，防止拖出边界后面板飞走） */
+  private syncPanelOffset(x: number, y: number): void {
+    const halfW: number = this.menuW / 2;
+    const halfH: number = this.menuH / 2;
+    if (halfW <= 0 || halfH <= 0) {
+      return;
+    }
+    this.panelDx = Math.max(-1, Math.min(1, (x - halfW) / halfW));
+    this.panelDy = Math.max(-1, Math.min(1, (y - halfH) / halfH));
+  }
+
+  /** 触点光斑：Down 亮起并常亮、跟手移动，Up/Cancel 才淡出（seq 防连点时旧动画回火） */
+  private showGlow(x: number, y: number): void {
+    this.glowX = x;
+    this.glowY = y;
+    const seq = ++this.glowSeq;
+    this.glowA = 0;
+    this.glowS = 0.7;
+    this.getUIContext().animateTo({ duration: 110, curve: Curve.EaseOut }, () => {
+      if (seq !== this.glowSeq) {
+        return;
+      }
+      this.glowA = 1;
+      this.glowS = 1;
+    });
+  }
+
+  /** 松手：光斑放大淡出 */
+  private fadeGlow(): void {
+    const seq = ++this.glowSeq;
+    this.getUIContext().animateTo({ duration: 300, curve: Curve.EaseOut }, () => {
+      if (seq !== this.glowSeq) {
+        return;
+      }
+      this.glowA = 0;
+      this.glowS = 1.3;
+    });
   }
 
   @Builder
@@ -598,7 +651,9 @@ struct ComponentCanvasPage {
         .position({ x: this.canvasW / 2, y: this.canvasH - 24 })
       }
 
-      // 更多菜单面板：与顶栏「···」按钮同一 geometryTransition，一镜到底展开
+      // 更多菜单面板：与顶栏「···」按钮同一 geometryTransition，一镜到底展开。
+      // 玻璃层用 Slider 承载材质：Slider 没有 isOn、永不翻转，点按/长按只出光斑，
+      // 不存在 Toggle 选中态的整块压暗（「有光效就变灰」的根源）
       if (this.menuOpen) {
         // 空白遮罩：只有点在面板矩形外才收起（面板空隙的点击不关菜单）
         Column()
@@ -607,7 +662,44 @@ struct ComponentCanvasPage {
           .onClick((event: ClickEvent) => {
             this.onScrimTap(event.x, event.y);
           })
-        Toggle({ type: ToggleType.Button, isOn: $$this.panelOn }) {
+        Stack() {
+          // 玻璃背景层：放一套透明同构的"幽灵内容"撑尺寸（与内容层完全同高）。
+          // Toggle 承载静态磨砂材质（interactive:false 永不翻转、永不压暗），
+          // 命中测试关掉——点按反馈由顶层的自绘光斑负责
+          Toggle({ type: ToggleType.Button, isOn: false }) {
+            Column({ space: 10 }) {
+              Text('更多')
+                .fontSize(12)
+                .width('100%')
+                .padding({ left: 4 })
+                .opacity(0)
+              ForEach(['重置视图', '添加新元件', '引脚列表', '画布设置'], (label: string) => {
+                Row() {
+                  Text(label)
+                    .fontSize(15)
+                    .layoutWeight(1)
+                  Text('›')
+                    .fontSize(16)
+                    .fontColor('#9AA4B5')
+                }
+                .width('100%')
+                .padding({ left: 16, right: 14, top: 15, bottom: 15 })
+                .opacity(0)
+              }, (label: string) => label)
+            }
+            .width('100%')
+            .padding(12)
+          }
+          .width('100%')
+          .padding(0)
+          .borderRadius(24)
+          .backgroundColor(Color.Transparent)
+          .selectedColor(Color.Transparent)
+          .systemMaterial(MENU_PANEL_GLASS)
+          .hitTestBehavior(HitTestMode.None)
+
+          // 内容层：标题 + 菜单行，实际响应点击。
+          // Transparent：触摸命中后继续传给父 Stack（按下光斑/缩放在那里统一处理）
           Column({ space: 10 }) {
             Text('更多')
               .fontSize(12)
@@ -621,20 +713,70 @@ struct ComponentCanvasPage {
           }
           .width('100%')
           .padding(12)
+          .hitTestBehavior(HitTestMode.Transparent)
+
+          // 自绘光斑层：点按位置白色柔光，放大淡出（只光斑、无压暗）。
+          // fill 必须透明：radialGradient 画在背景层，Circle 默认灰色填充会盖住它
+          if (this.glowA > 0.001) {
+            Circle()
+              .width(260)
+              .height(260)
+              .fill(Color.Transparent)
+              .radialGradient({
+                center: [130, 130],
+                radius: 130,
+                colors: [['#E6FFFFFF', 0.0], ['#00FFFFFF', 1.0]]
+              })
+              .position({ x: this.glowX - 130, y: this.glowY - 130 })
+              .scale({ x: this.glowS, y: this.glowS })
+              .opacity(this.glowA)
+              .hitTestBehavior(HitTestMode.None)
+          }
         }
-        .onChange((isOn: boolean) => {
-          if (isOn) {
-            this.panelOn = false;
+        .scale({
+          x: this.panelPress ? 0.955 : 1,
+          y: this.panelPress ? 0.955 : 1
+        })
+        // 形变：面板朝手指方向轻微位移 + 绕触点反方向 3D 倾斜（液态玻璃被拉住的感觉）
+        .translate({
+          x: this.panelDx * 12,
+          y: this.panelDy * 10
+        })
+        .rotate({
+          x: -this.panelDy,
+          y: this.panelDx,
+          z: 0,
+          angle: Math.sqrt(this.panelDx * this.panelDx + this.panelDy * this.panelDy) * 5
+        })
+        .animation({
+          duration: 240,
+          curve: curves.springMotion(0.23, 0.9)
+        })
+        .onTouch((event: TouchEvent) => {
+          if (event.touches.length === 0) {
+            return;
+          }
+          const tx: number = event.touches[0].x;
+          const ty: number = event.touches[0].y;
+          if (event.type === TouchType.Down) {
+            this.panelPress = true;
+            this.showGlow(tx, ty);
+            this.syncPanelOffset(tx, ty);
+          } else if (event.type === TouchType.Move) {
+            // 光斑跟手 + 面板朝手指方向形变（经 springMotion 平滑，有液态跟随感）
+            this.glowX = tx;
+            this.glowY = ty;
+            this.syncPanelOffset(tx, ty);
+          } else if (event.type === TouchType.Up || event.type === TouchType.Cancel) {
+            this.panelPress = false;
+            this.fadeGlow();
+            this.panelDx = 0;
+            this.panelDy = 0;
           }
         })
         .width(400)
-        .padding(0)
         .borderRadius(24)
-        .backgroundColor(Color.Transparent)
-        .selectedColor(Color.Transparent)
-        .systemMaterial(MENU_PANEL_GLASS)
-        .geometryTransition(MENU_GEO_ID)
-        .transition(TransitionEffect.OPACITY)
+        .clip(true)
         .onClick(() => {
           // 吞掉面板上的点击，避免触发遮罩逻辑
         })
@@ -642,6 +784,8 @@ struct ComponentCanvasPage {
           this.menuW = Number(newArea.width);
           this.menuH = Number(newArea.height);
         })
+        .geometryTransition(MENU_GEO_ID)
+        .transition(TransitionEffect.OPACITY)
         .markAnchor({ x: '50%', y: '50%' })
         .position({ x: '50%', y: '42%' })
       }
